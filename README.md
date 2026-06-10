@@ -52,7 +52,7 @@ rich
 
 ```bash
 # Clone the repository
-git clone https://github.com/djouher-mahni/smart-parking-s3.git
+git clone [https://github.com/djoumah/smart-parking.git]
 cd smart-parking-s3
 
 # Create virtual environment (recommended)
