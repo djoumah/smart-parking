@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Parking – Seuil Adaptatif 49%</title>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Sora:wght@300;400;600;700&display=swap');
+
+        :root {
+            --bg: #0a0e1a;
+            --bg-card: #111827;
+            --bg-card2: #1a2234;
+            --accent: #00e5a0;
+            --accent2: #00b4d8;
+            --accent3: #f59e0b;
+            --red: #ef4444;
+            --purple: #a78bfa;
+            --text: #e2e8f0;
+            --text-dim: #64748b;
+            --border: #1e293b;
+            --green-led: #22c55e;
+            --red-led: #ef4444;
+            --off-led: #1e293b;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Sora', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 24px;
+            line-height: 1.5;
+        }
+
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 28px;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+        .header h1 {
+            font-size: 1.6rem;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+        .header h1 span { color: var(--accent); }
+        .conn-badge {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.78rem;
+            font-family: 'IBM Plex Mono', monospace;
+            color: var(--text-dim);
+            background: var(--bg-card);
+            padding: 6px 12px;
+            border-radius: 20px;
+            border: 1px solid var(--border);
+        }
+        .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); transition: background 0.4s; }
+        .conn-dot.on { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+
+
+
+        .floors-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+
+        .floor-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            transition: all 0.3s;
+        }
+
+        .floor-card.target {
+            border-color: var(--accent);
+            box-shadow: 0 0 20px rgba(0, 229, 160, 0.3);
+        }
+
+        .floor-card.full {
+            border-color: var(--red);
+        }
+
+        .floor-card.empty {
+            opacity: 0.5;
+        }
+
+        .floor-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+            gap: 8px;
+        }
+
+        .floor-header h3 {
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+
+        .floor-badge {
+            font-size: 0.65rem;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+        }
+
+        .floor-badge.target {
+            background: var(--accent);
+            color: #0a0e1a;
+        }
+
+        .floor-badge.full {
+            background: var(--red);
+            color: white;
+        }
+
+        .floor-badge.off {
+            background: var(--border);
+            color: var(--text-dim);
+        }
+
+        .floor-occ {
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--accent);
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            gap: 4px;
+        }
+
+        .spot {
+            aspect-ratio: 1;
+            border-radius: 2px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .spot:hover {
+            opacity: 0.8;
+        }
+
+        .vehicle-controls {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .vehicle-controls button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            font-family: 'Sora', sans-serif;
+            cursor: pointer;
+            transition: all 0.25s;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .vehicle-controls button:first-child {
+            background: var(--accent);
+            color: #0a0e1a;
+        }
+
+        .vehicle-controls button:first-child:hover {
+            background: var(--accent2);
+        }
+
+        .vehicle-controls button:nth-child(2) {
+            background: var(--red);
+            color: white;
+        }
+
+        .vehicle-controls button:nth-child(2):hover {
+            background: #dc2626;
+        }
+
+        .vehicle-controls button:last-child {
+            background: var(--purple);
+            color: white;
+        }
+
+        .vehicle-controls button:last-child:hover {
+            background: #8b5cf6;
+        }
+
+        .vehicle-controls button:last-child.active {
+            background: var(--accent3);
+            color: #0a0e1a;
+        }
+
+        .routing-indicator {
+            background: var(--bg-card2);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 8px 14px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .routing-indicator .label {
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            font-size: 0.7rem;
+        }
+
+        .routing-indicator .floor {
+            color: var(--accent);
+            font-family: 'IBM Plex Mono', monospace;
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>Smart Parking <span>– Seuil Adaptatif 49%</span></h1>
+    <div class="conn-badge">
+        <div class="conn-dot" id="connDot"></div>
+        <span id="connText">MQTT: Connecting...</span>
+    </div>
+</div>
+
+
+
+
+<!-- OCCUPATION GLOBALE -->
+<div style="background:#111827;border:1px solid #1e293b;border-radius:14px;padding:16px 24px;margin-bottom:16px;display:flex;align-items:center;gap:24px;flex-wrap:wrap;">
+    <div style="display:flex;flex-direction:column;gap:4px;min-width:160px;">
+        <span style="font-size:0.7rem;text-transform:uppercase;letter-spacing:1px;color:#64748b">Occupation globale</span>
+        <span id="globalOccDisplay" style="font-size:2.2rem;font-weight:700;font-family:'IBM Plex Mono',monospace;color:#00e5a0">0<span style="font-size:1rem;color:#64748b">%</span></span>
+    </div>
+    <div style="flex:1;min-width:200px;">
+        <div style="display:flex;justify-content:space-between;font-size:0.72rem;color:#64748b;margin-bottom:6px;">
+            <span>0%</span><span id="globalOccPct" style="color:#00e5a0;font-weight:700">0%</span><span>100%</span>
+        </div>
+        <div style="background:#0d1117;border-radius:6px;height:14px;overflow:hidden;">
+            <div id="globalOccBar" style="height:100%;width:0%;background:linear-gradient(90deg,#00e5a0,#00b4d8);border-radius:6px;transition:width 0.5s;"></div>
+        </div>
+        <div style="display:flex;gap:16px;margin-top:8px;flex-wrap:wrap;">
+            <span style="font-size:0.75rem;color:#64748b">Places libres : <strong id="freeSpots" style="color:#e2e8f0">500</strong></span>
+            <span style="font-size:0.75rem;color:#64748b">Occupées : <strong id="occupiedSpots" style="color:#e2e8f0">0</strong></span>
+            <span style="font-size:0.75rem;color:#64748b">Étages bloqués : <strong id="blockedCount" style="color:#a78bfa">0</strong></span>
+        </div>
+    </div>
+</div>
+
+<div class="vehicle-controls">
+    <button onclick="addVehicle()">🚗 Ajouter véhicule</button>
+    <button onclick="removeVehicle()">🚙 Retirer véhicule</button>
+    <button id="simBtn" onclick="toggleSimulation()">▶ Simulation</button>
+    <div class="routing-indicator" id="routingIndicator">
+        <span class="label">Direction :</span>
+        <span class="floor" id="routingFloor">Choix libre</span>
+    </div>
+</div>
+
+<div class="floors-container" id="floorsContainer"></div>
+
+<script>
+const MQTT_HOST = 'ws://localhost:9001';
+const CLIENT_ID = 'parking_reel_' + Date.now();
+const FLOORS = 5;
+const SPOTS = 100;
+const TOTAL = FLOORS * SPOTS;
+const POWER_PER_LED = 5;
+
+let client = null;
+let currentScenario = 'threshold';
+let targetFloor = -1;
+let simulationInterval = null;
+
+let parkingState = Array(FLOORS).fill(null).map(() => Array(SPOTS).fill('free'));
+let occupancyByFloor = Array(FLOORS).fill(0);
+let globalOccupancy = 0;
+
+// ── Seuil Adaptatif 49% ──
+let adaptiveBlockedFloors = new Set();
+let adaptiveBlockOrder    = [];
+let adaptiveTargetFloor   = -1;
+
+// ── Contexte dynamique ──
+let contextWeather = 'sunny';
+let contextEvent   = 'normal';
+let contextProfile = 'peak';
+
+function connectMQTT() {
+    try {
+        client = mqtt.connect(MQTT_HOST, {
+        clientId: CLIENT_ID,
+        clean: true,
+        reconnectPeriod: 3000,
+        connectTimeout: 10000,
+        keepalive: 30
+    });
+        
+        client.on('connect', () => {
+            console.log('✅ MQTT Connected');
+            document.getElementById('connDot').classList.add('on');
+            document.getElementById('connText').textContent = 'MQTT: Connected';
+            
+            for (let f = 1; f <= FLOORS; f++) {
+                client.subscribe(`parking/floor${f}/occupancy`);
+                for (let s = 1; s <= SPOTS; s++) {
+                    client.subscribe(`parking/floor${f}/spot${s}`);
+                }
+            }
+            client.subscribe('parking/global/occupancy');
+            client.subscribe('parking/scenario');
+            client.subscribe('parking/context/weather');
+            client.subscribe('parking/context/event');
+            client.subscribe('parking/context/profile');
+        });
+
+        client.on('error', (err) => {
+            console.log('MQTT Error:', err);
+            document.getElementById('connText').textContent = 'MQTT: Error';
+        });
+
+        client.on('message', (topic, payload) => {
+            const msg = payload.toString();
+
+            const floorMatch = topic.match(/^parking\/floor(\d+)\/occupancy$/);
+            if (floorMatch) {
+                const f = parseInt(floorMatch[1]) - 1;
+                const occ = parseOcc(msg);
+                if (!isNaN(occ)) {
+                    occupancyByFloor[f] = occ;
+                    parkingState[f] = spotsFromOcc(occ);
+                    refresh();
+                }
+                return;
+            }
+
+            const spotMatch = topic.match(/^parking\/floor(\d+)\/spot(\d+)$/);
+            if (spotMatch) {
+                const f = parseInt(spotMatch[1]) - 1;
+                const s = parseInt(spotMatch[2]) - 1;
+                if (f >= 0 && f < FLOORS && s >= 0 && s < SPOTS) {
+                    parkingState[f][s] = msg.includes('occupied') ? 'occupied' : 'free';
+                    occupancyByFloor[f] = Math.round(parkingState[f].filter(x => x === 'occupied').length / SPOTS * 100);
+                    refresh();
+                }
+                return;
+            }
+
+            if (topic === 'parking/global/occupancy') {
+                const occ = parseOcc(msg);
+                if (!isNaN(occ)) {
+                    globalOccupancy = occ;
+                    refresh();
+                }
+                return;
+            }
+
+            if (topic === 'parking/context/weather') {
+                contextWeather = msg.trim().toLowerCase();
+                return;
+            }
+            if (topic === 'parking/context/event') {
+                contextEvent = msg.trim().toLowerCase();
+                return;
+            }
+            if (topic === 'parking/context/profile') {
+                contextProfile = msg.trim().toLowerCase();
+                return;
+            }
+
+        });
+    } catch(err) {
+        console.log('MQTT Connection failed:', err);
+        document.getElementById('connText').textContent = 'MQTT: Failed (offline mode)';
+    }
+}
+
+function parseOcc(msg) {
+    let v = parseInt(msg);
+    if (!isNaN(v)) return v;
+    try { const p = JSON.parse(msg); return parseInt(p.payload); } catch(e) {}
+    return NaN;
+}
+
+function spotsFromOcc(pct) {
+    const n = Math.round(pct / 100 * SPOTS);
+    const arr = Array(SPOTS).fill('free');
+    for (let i = 0; i < n; i++) arr[i] = 'occupied';
+    return arr;
+}
+
+
+function refresh() {
+    calculateTargetFloor();
+    updateSpots();
+    updateRoutingIndicator();
+    updateGlobalOccDisplay();
+}
+
+function updateSpots() {
+    const globalOcc = getGlobalOcc();
+    for (let f = 0; f < FLOORS; f++) {
+        const occ = occupancyByFloor[f];
+        document.getElementById(`floorOcc${f}`).textContent = occ + '%';
+
+        const card = document.getElementById(`floorCard${f}`);
+        const badge = document.getElementById(`floorBadge${f}`);
+        card.classList.remove('target', 'full', 'empty');
+        badge.className = 'floor-badge';
+        badge.textContent = '';
+
+        if (occ === 100) {
+            card.classList.add('full');
+            badge.classList.add('full');
+            badge.textContent = 'SATURÉ';
+        } else if (currentScenario === 'threshold') {
+            if (f === adaptiveTargetFloor) {
+                card.classList.add('target');
+                badge.classList.add('target');
+                badge.textContent = '🎯 DRAINAGE';
+            } else if (adaptiveBlockedFloors.has(f)) {
+                card.classList.add('empty');
+                badge.classList.add('off');
+                badge.textContent = '🔒 BLOQUÉ 49%';
+            } else if (occ >= 49) {
+                badge.classList.add('off');
+                badge.textContent = '⚠️ SEUIL';
+            } else {
+                card.classList.add('empty');
+                badge.classList.add('off');
+                badge.textContent = '⚫ ÉTEINT';
+            }
+        }
+
+        for (let s = 0; s < SPOTS; s++) {
+            const el = document.getElementById(`s${f}_${s}`);
+            const status = parkingState[f][s];
+            let color;
+
+            if (currentScenario === 'traditional') {
+                color = status === 'free' ? 'var(--green-led)' : 'var(--red-led)';
+            } else if (currentScenario === 'minimalist') {
+                color = status === 'free' ? 'var(--green-led)' : 'var(--off-led)';
+            } else if (currentScenario === 'threshold') {
+                // LEDs ON uniquement sur l'étage de drainage
+                if (f === adaptiveTargetFloor) {
+                    color = status === 'free' ? 'var(--green-led)' : 'var(--off-led)';
+                } else {
+                    color = 'var(--off-led)'; // tous les autres éteints
+                }
+            } else {
+                color = 'var(--off-led)';
+            }
+            
+            el.style.backgroundColor = color;
+        }
+    }
+}
+
+
+function updateRoutingIndicator() {
+    const indicator = document.getElementById('routingIndicator');
+    const floorLabel = document.getElementById('routingFloor');
+    
+    if (currentScenario === 'threshold') {
+        if (adaptiveTargetFloor >= 0) {
+            floorLabel.textContent = `Étage ${adaptiveTargetFloor + 1} 🎯 DRAINAGE`;
+            floorLabel.style.color = 'var(--accent)';
+        } else {
+            const blocked = adaptiveBlockedFloors.size;
+            if (blocked > 0) {
+                floorLabel.textContent = `${blocked} étage(s) bloqué(s) — attente drainage`;
+            } else {
+                floorLabel.textContent = `Choix libre — aucun étage ≥49%`;
+            }
+            floorLabel.style.color = 'var(--text-dim)';
+        }
+    } else {
+        indicator.style.display = 'flex';
+        indicator.style.alignItems = 'center';
+        floorLabel.textContent = `Mode ${currentScenario}`;
+        floorLabel.style.color = 'var(--text-dim)';
+    }
+}
+
+function getGlobalOcc() {
+    if (globalOccupancy > 0) return globalOccupancy;
+    let tot = 0;
+    parkingState.forEach(fl => { tot += fl.filter(x => x === 'occupied').length; });
+    return Math.round(tot / TOTAL * 100);
+}
+
+function updateGlobalOccDisplay() {
+    let totalOccupied = 0;
+    parkingState.forEach(fl => { totalOccupied += fl.filter(x => x === 'occupied').length; });
+    const occ = Math.round(totalOccupied / TOTAL * 100);
+    const free = TOTAL - totalOccupied;
+    const color = occ >= 90 ? '#ef4444' : occ >= 70 ? '#f59e0b' : '#00e5a0';
+
+    const el = document.getElementById('globalOccDisplay');
+    const bar = document.getElementById('globalOccBar');
+    const pct = document.getElementById('globalOccPct');
+    const freeEl = document.getElementById('freeSpots');
+    const occEl = document.getElementById('occupiedSpots');
+    const blockedEl = document.getElementById('blockedCount');
+
+    if (el) el.innerHTML = occ + '<span style="font-size:1rem;color:#64748b">%</span>';
+    if (bar) { bar.style.width = occ + '%'; bar.style.background = `linear-gradient(90deg,${color},#00b4d8)`; }
+    if (pct) { pct.textContent = occ + '%'; pct.style.color = color; }
+    if (freeEl) freeEl.textContent = free;
+    if (occEl) occEl.textContent = totalOccupied;
+    if (blockedEl) blockedEl.textContent = adaptiveBlockedFloors.size;
+}
+
+// ═══════════════════════════════════════════════════
+// SEUIL ADAPTATIF 49% — même algorithme que le jumeau
+// ═══════════════════════════════════════════════════
+// Règles :
+//  1. Étage atteint 49% → BLOQUÉ (LEDs éteintes)
+//  2. Aucun étage ne peut dépasser 49% tant qu'un autre étage est libre (<49%)
+//     → Le véhicule est redirigé vers un étage libre
+//  3. Tous les étages ≥49% → drainage sur l'ÉTAGE LE PLUS BAS disponible (confort piéton)
+//  4. Étage en drainage → LEDs ON uniquement sur lui
+// ═══════════════════════════════════════════════════
+function calculateTargetFloor() {
+
+    // --- Étape 0 : Annuler le drainage si l'étage cible redescend sous 49 véhicules ---
+    // (des véhicules sont partis → inutile de garder les LEDs allumées)
+    if (adaptiveTargetFloor !== -1) {
+        const occupiedTarget = parkingState[adaptiveTargetFloor].filter(x => x === 'occupied').length;
+        if (occupiedTarget < 49) {
+            // Remettre cet étage en libre (pas bloqué, pas cible)
+            adaptiveBlockedFloors.delete(adaptiveTargetFloor);
+            const idx = adaptiveBlockOrder.indexOf(adaptiveTargetFloor);
+            if (idx !== -1) adaptiveBlockOrder.splice(idx, 1);
+            adaptiveTargetFloor = -1;
+            targetFloor = -1;
+            // Continuer le calcul normal ci-dessous
+        }
+    }
+
+    // --- Étape 1 : Saturation de l'étage en drainage → transition immédiate ---
+    if (adaptiveTargetFloor !== -1 && occupancyByFloor[adaptiveTargetFloor] >= 100) {
+        adaptiveTargetFloor = -1;
+        // Priorité structurelle : prendre l'étage le plus bas (index min) non-saturé
+        const sortedBlocked = [...adaptiveBlockOrder].sort((a, b) => a - b);
+        for (const candidate of sortedBlocked) {
+            if (occupancyByFloor[candidate] < 100) {
+                adaptiveTargetFloor = candidate;
+                adaptiveBlockedFloors.delete(candidate);
+                targetFloor = candidate;
+                return;
+            } else {
+                // Cet étage est aussi saturé → le retirer de la queue
+                adaptiveBlockOrder.splice(adaptiveBlockOrder.indexOf(candidate), 1);
+                adaptiveBlockedFloors.delete(candidate);
+            }
+        }
+        // Queue vide → plus d'étage à drainer
+        targetFloor = -1;
+        return;
+    }
+
+    // --- Étape 2 : Mise à jour des blocages ---
+    for (let f = 0; f < FLOORS; f++) {
+        const occ = occupancyByFloor[f];
+        const occupied = parkingState[f].filter(x => x === 'occupied').length;
+
+        // Blocage : 49 véhicules atteints
+        if (occupied >= 49 && occ < 100 && !adaptiveBlockedFloors.has(f) && adaptiveTargetFloor !== f) {
+            adaptiveBlockedFloors.add(f);
+            if (!adaptiveBlockOrder.includes(f)) adaptiveBlockOrder.push(f);
+        }
+
+        // Déblocage : redescend sous 49 véhicules
+        if (occupied < 49 && adaptiveBlockedFloors.has(f)) {
+            adaptiveBlockedFloors.delete(f);
+            const idx = adaptiveBlockOrder.indexOf(f);
+            if (idx !== -1) adaptiveBlockOrder.splice(idx, 1);
+        }
+    }
+
+    // --- Étape 3 : Drainage en cours → garder ---
+    if (adaptiveTargetFloor !== -1) {
+        targetFloor = adaptiveTargetFloor;
+        return;
+    }
+
+    // --- Étape 4 : Existe-t-il un étage pouvant encore recevoir sans dépasser 49 ? ---
+    const availableFloors = Array.from({length: FLOORS}, (_, i) => i)
+        .filter(f => occupancyByFloor[f] < 100);
+
+    if (availableFloors.length === 0) {
+        targetFloor = -1;
+        return;
+    }
+
+    const existsFreeFloor = availableFloors.some(f =>
+        parkingState[f].filter(x => x === 'occupied').length < 49
+    );
+
+    if (existsFreeFloor) {
+        targetFloor = -1;
+        return;
+    }
+
+    // --- Étape 5 : Tous à ≥49 → déclencher drainage sur l'ÉTAGE LE PLUS BAS (confort piéton) ---
+    const sortedQueue = [...adaptiveBlockOrder].sort((a, b) => a - b);
+    for (const candidate of sortedQueue) {
+        if (occupancyByFloor[candidate] < 100) {
+            adaptiveTargetFloor = candidate;
+            adaptiveBlockedFloors.delete(candidate);
+            adaptiveBlockOrder.splice(adaptiveBlockOrder.indexOf(candidate), 1);
+            targetFloor = candidate;
+            return;
+        } else {
+            adaptiveBlockOrder.splice(adaptiveBlockOrder.indexOf(candidate), 1);
+            adaptiveBlockedFloors.delete(candidate);
+        }
+    }
+    targetFloor = -1;
+}
+
+
+function addVehicle() {
+    if (currentScenario !== 'threshold') {
+        const allSpots = [];
+        for (let f = 0; f < FLOORS; f++)
+            for (let s = 0; s < SPOTS; s++)
+                if (parkingState[f][s] === 'free') allSpots.push({f, s});
+        if (allSpots.length > 0) {
+            const pick = allSpots[Math.floor(Math.random() * allSpots.length)];
+            toggleSpot(pick.f, pick.s);
+        } else { alert('Parking complet !'); }
+        return;
+    }
+
+    // ── Mode Seuil Adaptatif ──
+    // Recalculer d'abord (gère les transitions de saturation)
+    calculateTargetFloor();
+
+    // Priorité 1 : drainage actif → placer sur l'étage de drainage
+    if (adaptiveTargetFloor !== -1) {
+        const spots = [];
+        for (let s = 0; s < SPOTS; s++)
+            if (parkingState[adaptiveTargetFloor][s] === 'free') spots.push({f: adaptiveTargetFloor, s});
+        if (spots.length > 0) {
+            const pick = spots[Math.floor(Math.random() * spots.length)];
+            toggleSpot(pick.f, pick.s);
+            return;
+        }
+    }
+
+    // Priorité 2 : étages sous 49 véhicules → le moins rempli en premier
+    const disponible = [];
+    for (let f = 0; f < FLOORS; f++) {
+        const occupied = parkingState[f].filter(x => x === 'occupied').length;
+        if (occupied < 49) disponible.push({ f, occupied });
+    }
+
+    if (disponible.length > 0) {
+        disponible.sort((a, b) => a.occupied - b.occupied);
+        const pick = disponible[0];
+        const spots = [];
+        for (let s = 0; s < SPOTS; s++)
+            if (parkingState[pick.f][s] === 'free') spots.push({f: pick.f, s});
+        if (spots.length > 0) {
+            const chosen = spots[Math.floor(Math.random() * spots.length)];
+            toggleSpot(chosen.f, chosen.s);
+            return;
+        }
+    }
+
+    // Priorité 3 : forcer le blocage de tous les étages à ≥49 et déclencher drainage
+    for (let f = 0; f < FLOORS; f++) {
+        const occupied = parkingState[f].filter(x => x === 'occupied').length;
+        if (occupied >= 49 && occupancyByFloor[f] < 100 &&
+            !adaptiveBlockedFloors.has(f) && adaptiveTargetFloor !== f) {
+            adaptiveBlockedFloors.add(f);
+            if (!adaptiveBlockOrder.includes(f)) adaptiveBlockOrder.push(f);
+        }
+    }
+
+    if (adaptiveBlockOrder.length > 0) {
+        // Priorité structurelle : étage le plus bas non-saturé
+        const sortedPrio = [...adaptiveBlockOrder].sort((a, b) => a - b);
+        const nextDrain = sortedPrio.find(f => occupancyByFloor[f] < 100) ?? adaptiveBlockOrder[0];
+        adaptiveTargetFloor = nextDrain;
+        adaptiveBlockedFloors.delete(nextDrain);
+        targetFloor = nextDrain;
+        refresh();
+
+        const spots = [];
+        for (let s = 0; s < SPOTS; s++)
+            if (parkingState[adaptiveTargetFloor][s] === 'free') spots.push({f: adaptiveTargetFloor, s});
+        if (spots.length > 0) {
+            const pick = spots[Math.floor(Math.random() * spots.length)];
+            toggleSpot(pick.f, pick.s);
+            return;
+        }
+    }
+
+    // Vérification finale : parking vraiment complet ?
+    let totalFree = 0;
+    for (let f = 0; f < FLOORS; f++)
+        totalFree += parkingState[f].filter(x => x === 'free').length;
+    if (totalFree === 0) alert('Parking complet !');
+}
+
+function removeVehicle() {
+    const occs = [];
+    for (let f = 0; f < FLOORS; f++)
+        for (let s = 0; s < SPOTS; s++)
+            if (parkingState[f][s] === 'occupied') occs.push({f, s});
+    if (!occs.length) return;
+    const pick = occs[Math.floor(Math.random() * occs.length)];
+    toggleSpot(pick.f, pick.s);
+}
+
+function toggleSpot(f, s) {
+    const next = parkingState[f][s] === 'free' ? 'occupied' : 'free';
+    parkingState[f][s] = next;
+    if (client && client.connected) client.publish(`parking/floor${f+1}/spot${s+1}`, next);
+    occupancyByFloor[f] = Math.round(parkingState[f].filter(x => x === 'occupied').length / SPOTS * 100);
+    refresh();
+}
+
+function toggleSimulation() {
+    const btn = document.getElementById('simBtn');
+    if (simulationInterval) {
+        clearInterval(simulationInterval);
+        simulationInterval = null;
+        btn.classList.remove('active');
+        btn.textContent = '▶ Simulation';
+    } else {
+        simulationInterval = setInterval(() => {
+            if (Math.random() < 0.7) {
+                addVehicle();
+            } else {
+                removeVehicle();
+            }
+        }, 2000);
+        btn.classList.add('active');
+        btn.textContent = '⏹ Simulation';
+    }
+}
+
+function initDisplay() {
+    const container = document.getElementById('floorsContainer');
+    container.innerHTML = '';
+    for (let f = 0; f < FLOORS; f++) {
+        const card = document.createElement('div');
+        card.className = 'floor-card';
+        card.id = `floorCard${f}`;
+
+        card.innerHTML = `
+            <div class="floor-header">
+                <h3>Étage ${f + 1}</h3>
+                <span class="floor-badge" id="floorBadge${f}"></span>
+                <span class="floor-occ" id="floorOcc${f}">0%</span>
+            </div>
+            <div class="grid" id="grid${f}"></div>
+        `;
+
+        const grid = card.querySelector('.grid');
+        for (let s = 0; s < SPOTS; s++) {
+            const spot = document.createElement('div');
+            spot.className = 'spot';
+            spot.id = `s${f}_${s}`;
+            spot.style.backgroundColor = 'var(--off-led)';
+            spot.onclick = () => toggleSpot(f, s);
+            grid.appendChild(spot);
+        }
+        container.appendChild(card);
+    }
+}
+
+initDisplay();
+connectMQTT();
+refresh();
+</script>
+</body>
+</html>
